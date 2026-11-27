@@ -61,7 +61,11 @@ Focus on how requests travel from your terminal to the API server and get conver
 
 ### Phase 2: Placement & Configuration (Mumshad Sections 3, 4 & 5)
 Control how Pods are scheduled, limits are enforced, and configurations are injected.
-*   **Step 2.1:** Study **Resource Restrictions**. Read [[0-3_node_mechanics_and_resource_limits|0-3_node_mechanics_and_resource_limits.md]] to master CPU/Memory limit arithmetic, OOMKiller behaviors, and QoS tiers (Guaranteed, Burstable, BestEffort).
+*   **Step 2.1:** Study **Resource Restrictions & Multi-Container Math**. Read [[0-3_node_mechanics_and_resource_limits|0-3_node_mechanics_and_resource_limits.md]] and [[0-6-1_pod_lifecycle_probes_and_containers|0-6-1_pod_lifecycle_probes_and_containers.md]] (Section 4) to master:
+    - **Effective Pod Request Formula:** $\max(\text{Init Peak}, \text{Running Demand})$ and why order matters when using Native Sidecars (`restartPolicy: Always`).
+    - **Scheduling Bin-Packing vs Enforcement:** How `kube-scheduler` places pods exclusively based on **Requests** while Linux `cgroups` enforce **Limits** (CFS throttling vs OOMKiller Exit Code 137).
+    - **CKA Exam Gotcha:** Specifying a `limit` without a `request` triggers automatic mutation where `request = limit`, potentially causing unexpected `Pending` states due to `Insufficient cpu/memory`.
+    - **QoS Tiers:** The exact criteria for `Guaranteed`, `Burstable`, and `BestEffort`.
 *   **Step 2.2:** Master **Scheduling Logic**. Read [[0-13-1_pod_scheduling_predicates_and_scoring|0-13-1_pod_scheduling_predicates_and_scoring.md]] to study Taints, Tolerations, Node Affinity, PriorityClasses, and custom scheduler leases.
 *   **Step 2.3:** Inject **State & Credentials**. Study [[0-7-4_secret_encryption_at_rest|0-7-4_secret_encryption_at_rest.md]] for ConfigMaps and Secrets, and how files/env-vars are projected into container runtimes.
 

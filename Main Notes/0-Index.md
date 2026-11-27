@@ -23,6 +23,7 @@ This directory houses the foundational **Landing Notes** and **Deeper Dive Notes
 * [[Main Notes/Kubernetes ServiceAccounts and Workload Identity|👤 Kubernetes ServiceAccounts and Workload Identity]]
 * [[Main Notes/Kubernetes Pod Security and Policy Engines|📦 Kubernetes Pod Security and Policy Engines]]
 * [[Main Notes/Kubernetes Workload Security and Container Hardening|🛡️ Kubernetes Workload Security and Container Hardening]]
+* [[Main Notes/Kubernetes Pod Resource Management and Allocation Mechanics|⚙️ Kubernetes Pod Resource Management and Allocation Mechanics]]
 * [[Main Notes/Kubernetes Supply Chain Security and Artifact Integrity|📦 Kubernetes Supply Chain Security and Artifact Integrity]]
 * [[Main Notes/Kubernetes Runtime Security and Threat Forensics|🦅 Kubernetes Runtime Security and Threat Forensics]]
 * [[Main Notes/Linux Operating System Architecture and Kernel Mechanics|🐧 Linux Operating System Architecture and Kernel Mechanics]]

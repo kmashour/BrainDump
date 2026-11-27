@@ -489,37 +489,198 @@ To configure resource boundaries, containers declare CPU and memory values in th
   * `1Gi` (Gibibyte) = $1 \times 1024^3$ bytes.
   * `1G` (Gigabyte) = $1 \times 1000^3$ bytes.
 
-### B. Resource Requests & Limits
-Containers in a Pod specify CPU and memory resources using `requests` and `limits`:
-* **Requests:** Used by `kube-scheduler` during scheduling to decide which node has enough unallocated capacity to fit the Pod.
-  * CPU requests map to relative weights (`cpu.shares` in cgroups v1 / `cpu.weight` in cgroups v2).
-  * Memory requests represent the memory that the container is guaranteed.
-* **Limits:** Enforces hard boundaries on resource usage.
-  * CPU limits are enforced using CFS (Completely Fair Scheduler) quotas.
-  * Memory limits are enforced as hard limits.
+### B. Resource Requests & Limits: The Fundamental Architecture Duality
 
-### C. Pod-Level Scheduling Calculations
-The `kube-scheduler` treats a Pod as a single resource reservation unit.
-* **Calculation:** The scheduler sums the resource requests of all containers inside the Pod.
-  * *Container A:* Requests `100m` CPU, `200Mi` Memory.
-  * *Container B:* Requests `100m` CPU, `200Mi` Memory.
-  * *Total Pod Request:* `200m` CPU, `400Mi` Memory.
-* **Placement:** The scheduler will only place the Pod on a node that has at least `200m` CPU and `400Mi` Memory of unallocated capacity (i.e. Allocatable capacity minus sum of existing Pod requests). If no such node exists, the Pod remains in a **Pending** state.
+A critical architectural distinction in Kubernetes compute engineering is the operational separation between **Requests** and **Limits**:
 
-### D. Runtime Resource Enforcement
-Kubernetes enforces resource usage differently based on whether resources are compressible or non-compressible:
+```mermaid
+flowchart TD
+    subgraph ControlPlane ["Control Plane (kube-scheduler)"]
+        direction TB
+        SchedReq["Evaluates EFFECTIVE REQUESTS only"]
+        NodePack["Filters nodes where:\nSum(Existing Requests) + New Pod Request <= Node Allocatable"]
+        SchedReq --> NodePack
+    end
 
-#### 1. CPU (Compressible Resource)
-* If a Pod exceeds its CPU request but remains below its CPU limit, the kernel allows the Pod to consume idle CPU cycles if they are available.
-* If multiple Pods surge and compete for CPU, the kernel allocates CPU shares proportionally based on their configured requests.
-* If a Pod exceeds its CPU **limit**, the kernel throttles the container's CPU shares using CFS bandwidth quotas, reducing application performance without terminating the process.
+    subgraph WorkerKernel ["Worker Node Kernel (Linux cgroups)"]
+        direction TB
+        KernelLimit["Enforces LIMITS at runtime"]
+        CgroupCFS["CPU: CFS Bandwidth Quotas (throttling)"]
+        CgroupOOM["Memory: Hard Limits (OOM Killer exit 137)"]
+        KernelLimit --> CgroupCFS
+        KernelLimit --> CgroupOOM
+    end
 
-#### 2. Memory (Non-Compressible Resource)
-* If a Pod attempts to allocate more memory than its configured request, the host kernel allows it as long as there is free physical memory on the host.
-* If the host experiences memory pressure, the kernel selectively terminates processes using the **Out of Memory (OOM) Killer**, assigning OOM scores based on the Pod's Quality of Service (QoS) tier.
-* If a container attempts to allocate memory beyond its configured **limit**, the host kernel immediately terminates it with an `OOMKilled` (Exit Code 137) error. The container is then restarted according to the Pod's restart policy.
+    PodSpec["Pod Spec (resources)"] -->|Requests| ControlPlane
+    PodSpec -->|Limits| WorkerKernel
+```
 
-### B. LimitRange (`LimitRange`)
+*   **Requests (Placement & Bin-Packing):**
+    *   Exclusively used by `kube-scheduler` during the node filtering and scoring phases.
+    *   Determines node capacity reservation against the node's `Allocatable` resources.
+    *   Maps to kernel scheduling weights: `cpu.shares` in cgroups v1 or `cpu.weight` in cgroups v2.
+    *   Guarantees minimum compute capacity for the container under heavy host contention.
+*   **Limits (Host Runtime Enforcement):**
+    *   Completely **ignored by `kube-scheduler`** during initial pod placement.
+    *   Passed directly to the container runtime (containerd/CRI-O) and configured as hard kernel boundaries via Linux `cgroups`.
+    *   Limits allow clusters to support **overcommitment**: aggregate Pod limits on a worker node can legally exceed 100% of physical capacity (often 200–300% in production).
+
+---
+
+### C. Pod-Level Scheduling Calculations & Node Bin-Packing
+
+The `kube-scheduler` evaluates a Pod as a composite reservation unit. During the `NodeResourcesFit` filtering plugin, the scheduler enforces the following predicate:
+
+$$\sum_{\text{assigned pods}} \text{Effective Request} + \text{Candidate Pod Effective Request} \le \text{Node Allocatable}$$
+
+*   **Calculation:** The scheduler does NOT simply sum main containers if init containers or native sidecars are present. It calculates the **Effective Pod Request**:
+    $$\text{Effective Pod Request} = \max(\text{Effective Init Phase},\ \text{Running Phase})$$
+    *(See [Module 0-6-1: Pod Lifecycle & Multi-Container Initialization](0-6-1_pod_lifecycle_probes_and_containers.md#4-initialization-and-multi-container-patterns-init--sidecar-containers) for the full sequential derivation).*
+*   **Placement Invariant:** The scheduler places the Pod only on a node where `Node Allocatable - Sum(Pod Requests) >= Effective Pod Request`. If no worker host satisfies this inequality, the Pod is placed in a **Pending** state with the error:
+    ```text
+    0/N nodes are available: N Insufficient cpu (or Insufficient memory).
+    ```
+
+---
+
+### D. Runtime Resource Enforcement & Linux Cgroups Mechanics
+
+Kubernetes delegates runtime enforcement to the Linux kernel `cgroups` subsystem, treating compressible and non-compressible resources differently:
+
+#### 1. CPU (Compressible Resource - CFS Bandwidth Controller)
+*   **Request Behavior:** When multiple containers on a node compete for CPU cycles, the Linux Completely Fair Scheduler (CFS) allocates cycles proportionally based on `cpu.shares` (cgroups v1) or `cpu.weight` (cgroups v2, default `100`).
+*   **Limit Enforcement:** CPU limits are enforced using CFS bandwidth quotas:
+    *   **cgroups v1:** `/sys/fs/cgroup/cpu/kubepods.slice/.../cpu.cfs_quota_us` and `cpu.cfs_period_us` (default period $100{,}000\mu\text{s} = 100\text{ms}$). A limit of `500m` sets quota to $50{,}000\mu\text{s}$.
+    *   **cgroups v2:** `/sys/fs/cgroup/kubepods.slice/.../cpu.max` formatted as `quota period` (e.g. `50000 100000`).
+*   **Throttling:** When a container process burns through its quota within the 100ms period, the Linux kernel halts process execution until the next period begins. **The process is never terminated or killed for exceeding its CPU limit; it is throttled**, resulting in increased latency, slow HTTP response times, or failed readiness probes.
+
+#### 2. Memory (Non-Compressible Resource - Kernel OOM Killer)
+*   **Request Behavior:** Memory requests represent a commitment. If the host has available memory, containers can freely burst beyond their request up to their limit.
+*   **Limit Enforcement:**
+    *   **cgroups v1:** `/sys/fs/cgroup/memory/kubepods.slice/.../memory.limit_in_bytes`.
+    *   **cgroups v2:** `/sys/fs/cgroup/kubepods.slice/.../memory.max` (hard ceiling) and `memory.high` (throttle/reclaim threshold).
+*   **OOM Termination:** When container processes attempt to allocate anonymous memory or page caches beyond `memory.max`, the Linux kernel triggers an immediate synchronous Out-Of-Memory termination:
+    *   Kernel sends `SIGKILL` (signal 9) directly to the offending process.
+    *   Container terminates with **Exit Code 137** (`128 + 9`).
+    *   Kubelet marks container state as `OOMKilled` and restarts the container based on `spec.restartPolicy`.
+
+---
+
+### E. The Two Critical Production Gotchas
+
+#### Gotcha 1: The Implicit "Limit Without Request" Trap
+A widespread trap occurs when a developer specifies `limits` but omits `requests` in a manifest, intending for the workload to run with low priority:
+```yaml
+containers:
+- name: data-processor
+  image: worker:v1
+  resources:
+    limits:
+      cpu: "4"
+      memory: "8Gi"
+    # Notice: requests are completely omitted!
+```
+*   **The Hidden Mutation:** By Kubernetes API specification, if a container specifies a `limit` but omits `request`, **Kubernetes automatically defaults `request = limit`**!
+*   **The Consequence:** The API server sets `requests.cpu: "4"` and `requests.memory: "8Gi"`. The `kube-scheduler` now attempts to find a worker node with 4 whole CPU cores and 8Gi of unallocated capacity! On smaller worker nodes (e.g. 2-core nodes), the Pod is permanently stuck in `Pending` with `0/N nodes available: Insufficient cpu`.
+*   **Takeaway:** Never omit `requests` when setting high `limits` unless you deliberately desire a `Guaranteed` Quality of Service (QoS) class requiring matching requests and limits.
+
+#### Gotcha 2: Effective Pod Limits & The "Unbounded" ResourceQuota Trap
+The same two-phase formula applies to effective limits:
+$$\text{Effective Pod Limit} = \max(\text{Effective Init Limits},\ \text{Running Limits})$$
+
+*   **The Unbounded Rule:** If **even a single container** in the Pod (main application, regular init, or native sidecar) omits a `limit` for a given resource, the Pod's **Effective Limit for that resource is treated as unbounded ($\infty$)**.
+*   **ResourceQuota Rejection:** When enterprise namespaces enforce a `ResourceQuota` with hard limits (e.g. `limits.cpu: "10"`):
+    *   Every single container submitted to that namespace **MUST** declare an explicit limit.
+    *   If an auxiliary init container or native sidecar omits `limits.cpu`, the admission controller calculates the Pod's effective limit as unbounded and **immediately rejects Pod creation**:
+        ```text
+        Error from server (Forbidden): pods "webapp-79f8c" is forbidden: exceeded quota: compute-quota, requested: limits.cpu=unbounded, used: limits.cpu=4, limited: limits.cpu=10
+        ```
+
+---
+
+### F. Deep-Intuition AARF Framework: Requests, Limits & Bin-Packing
+
+#### 1. The Answer (Production Best Practice Template)
+Always declare explicit, paired requests and limits across every container (including inits and sidecars):
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: resilient-workload
+spec:
+  containers:
+  - name: app
+    image: nginx:alpine
+    resources:
+      requests:
+        cpu: "250m"
+        memory: "256Mi"
+      limits:
+        cpu: "500m"     # Allows 2x CPU burst before CFS throttling
+        memory: "512Mi" # Caps memory to prevent host OOM storms
+```
+
+#### 2. The Assumptions
+*   Host nodes have Kubelet configured with sensible eviction thresholds (`memory.available<100Mi`).
+*   Namespace has a `LimitRange` configured to protect against developers omitting requests entirely.
+
+#### 3. The Rationale
+*   Why doesn't the scheduler schedule on Limits?
+    If the scheduler placed workloads based on limits, a 16-core node running 4 Pods with `limits.cpu: "4"` would be marked 100% full—even if those Pods idle at 50m CPU 99% of the day. Using Requests allows efficient multi-tenant packing while limits safeguard against noisy neighbors.
+
+#### 4. The Failure Loop
+*   **CPU Limit Too Tight:** Application experiences severe latency spikes, drops incoming TCP connections, or fails Kubernetes readiness probes because CFS throttles CPU cycles.
+*   **Memory Limit Omitted:** A runaway memory leak consumes all available physical RAM on the worker host, triggering the host Linux kernel OOM killer to terminate critical system processes or cause node-wide evictions.
+
+#### 5. The Alternative Case (When to omit limits)
+*   **Burstable CPU (No CPU Limits):** Many cloud-native practitioners deliberately omit CPU limits (`limits.cpu`) while strictly enforcing memory limits (`limits.memory`). This eliminates artificial CFS throttling and allows workloads to consume 100% of idle host CPU when available, while memory limits prevent runaway OOM crashes.
+
+#### 6. The Evolutionary Bridge (Cgroups v1 vs Cgroups v2)
+*   **Cgroups v1 (Legacy):** Multi-hierarchy design where CPU and memory controllers were isolated. CFS throttling was prone to severe kernel bugs (e.g., premature throttling even when well below quota).
+*   **Cgroups v2 (Unified Hierarchy):** Introduced `memory.high` as a soft memory throttling boundary before `memory.max` hard OOM kills, and streamlined CPU bandwidth accounting without v1 lock contention.
+
+---
+
+### G. Practical In-Note PoC: Verifying the "Limit Without Request" Mutation
+
+Test and confirm the automatic `request = limit` mutation directly against your cluster:
+
+```bash
+# 1. Create a pod specifying ONLY a limit
+cat <<EOF | kubectl apply -f -
+apiVersion: v1
+kind: Pod
+metadata:
+  name: limit-trap-demo
+  namespace: default
+spec:
+  containers:
+  - name: test
+    image: busybox:1.36
+    command: ["sleep", "3600"]
+    resources:
+      limits:
+        cpu: "750m"
+        memory: "512Mi"
+      # requests intentionally omitted!
+EOF
+
+# 2. Inspect the live Pod specification generated by the Kubernetes API Server
+kubectl get pod limit-trap-demo -o jsonpath='{.spec.containers[0].resources}' | jq .
+
+# Observed Output proving automatic injection:
+# {
+#   "limits": { "cpu": "750m", "memory": "512Mi" },
+#   "requests": { "cpu": "750m", "memory": "512Mi" }
+# }
+
+# 3. Clean up
+kubectl delete pod limit-trap-demo
+```
+
+---
+
+### H. LimitRange (`LimitRange`)
 LimitRanges enforce resource constraints (min, max, and defaults) at the namespace level.
 * **Mechanism:** Validated by the `LimitRanger` admission controller when a Pod is created.
 * **Functionality:**
@@ -550,7 +711,7 @@ LimitRanges enforce resource constraints (min, max, and defaults) at the namespa
       type: Container
   ```
 
-### C. ResourceQuotas (`ResourceQuota`)
+### I. ResourceQuotas (`ResourceQuota`)
 ResourceQuotas restrict the aggregate resource consumption across all objects in a single namespace.
 * **Mechanism:** Validated by the `ResourceQuota` admission controller. Requests that exceed the remaining namespace quota are rejected.
 * **Functionality:**

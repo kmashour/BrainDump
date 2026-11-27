@@ -1149,3 +1149,42 @@ A **DaemonSet** (`apps/v1`) ensures that a single copy of a specific Pod runs on
     * You cannot edit or delete a static pod via the API server (`kubectl delete pod` will delete the mirror pod representation, but the Kubelet will recreate it immediately). To delete the static pod, you must delete its manifest file from the node's static pod directory.
 
 ---
+
+### J. Scheduler Resource Filtering (NodeResourcesFit Plugin) & Effective Pod Requests
+
+In the modern `kube-scheduler` framework, the **Filter** extension point determines which worker nodes possess sufficient unallocated compute capacity to host an incoming Pod. This logic is executed by the **`NodeResourcesFit`** plugin.
+
+#### 1. Requests vs Limits in Scheduler Filtering
+*   **The Invariant:** The `kube-scheduler` filters nodes exclusively using **Effective Requests**, completely ignoring container Limits.
+*   **The Predicate Formula:**
+    $$\sum_{\text{assigned pods}} \text{Effective Request} + \text{Candidate Pod Effective Request} \le \text{Node Allocatable}$$
+*   Limits are strictly passed to host Linux `cgroups` (CFS quotas and OOM scores) and do not restrict node bin-packing.
+
+#### 2. Evaluating Effective Pod Requests Across Init and Running Phases
+When a Pod defines multiple containers, regular init containers, or native sidecars, the scheduler does NOT simply sum the requests of all containers in the specification. Instead, it evaluates the two-phase peak:
+
+$$\text{Effective Pod Request} = \max(\text{Effective Init Phase},\ \text{Running Phase})$$
+
+*   **Running Phase:** Sum of all application containers (`spec.containers`) plus all native sidecars (`spec.initContainers` with `restartPolicy: Always`).
+*   **Init Phase:** Evaluated sequentially. Because native sidecars start in declaration order and stay running, each regular init container runs alongside all native sidecars listed *before* it. The peak instantaneous demand across the initialization sequence becomes the `Effective Init Phase`.
+*   **Lifetime Allocation:** Once bound to a node, the scheduler and Kubelet reserve this peak capacity for the **entire lifetime of the Pod**, even after init containers terminate with Code 0.
+
+*(For detailed mathematical proofs, order-dependent examples, and YAML manifests, see [Module 0-6-1: Pod Lifecycle & Multi-Container Initialization](0-6-1_pod_lifecycle_probes_and_containers.md#4-initialization-and-multi-container-patterns-init--sidecar-containers) and [Module 0-3: Node Mechanics & Resource Limits](0-3_node_mechanics_and_resource_limits.md#b-resource-requests--limits-the-fundamental-architecture-duality)).*
+
+#### 3. Diagnostic Signature: FailedScheduling due to Init Peak
+When a Pod's steady-state running demand fits on a node, but its initialization peak exceeds remaining capacity, the scheduler rejects the node:
+```bash
+# Check scheduling failure events
+kubectl describe pod <pod-name> | grep -A 3 Events:
+```
+**Output:**
+```text
+Events:
+  Type     Reason            Age   From               Message
+  ----     ------            ----  ----               -------
+  Warning  FailedScheduling  12s   default-scheduler  0/3 nodes are available: 3 Insufficient cpu. preemption: 0/3 nodes are available: 3 No preemption victims found for incoming pod.
+```
+> [!TIP]
+> **CKA / Production Troubleshooting Shortcut:** When a Pod is stuck in `Pending` due to `Insufficient cpu/memory` and its main containers appear small, check `spec.initContainers`! If a heavy init container is declared after a native sidecar, or if an init container requests excessive resources, that init demand is the true cause of the unschedulable state.
+
+---

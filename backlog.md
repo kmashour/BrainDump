@@ -2,6 +2,48 @@
 
 This backlog tracks all updates, modifications, and restructuring activities performed in this CKA study knowledge base.
 
+## [2026-11-27] - Ingestion & Synthesis: Effective Pod Resource Math, Native Sidecar Ordering, and Requests vs Limits Duality
+
+### 📥 Inflow File Processed
+- **File:** `inflow/A-Karim-thoughts-Kubernetes Notes.md` (Notes on effective Pod resource calculation, native sidecars `restartPolicy: Always`, sequential init containers, order-dependent peak calculation, requests vs limits scheduling vs kernel enforcement, and common production traps).
+
+### 🏛️ Core Foundation Reference Notes Enriched (Layer 1)
+- **Module 0-6-1 (`Reference Notes/0-6-1_pod_lifecycle_probes_and_containers.md`):**
+  - Completely replaced and expanded Section 4 (Initialization and Multi-Container Patterns).
+  - Corrected the erroneous additive formula to the universal two-phase equation: $\text{Effective Pod Resource} = \max(\text{Effective Init Phase}, \text{Running Phase})$.
+  - Detailed the exact Running Phase demand ($\sum \text{Apps} + \sum \text{NativeSidecars}$) and Init Phase instantaneous demand ($\text{Init}_k + \sum_{s < k} \text{NativeSidecars}_s$).
+  - Provided a complete worked walkthrough demonstrating order sensitivity: declaring `sidecar-proxy` (100m) before `db-migrate` (500m) results in a 600m peak, whereas swapping the order drops the permanent allocation to 500m.
+  - Documented the **Lifetime Node Capacity Reservation Invariant**: `kube-scheduler` and the Kubelet hold the peak initialization reservation for the entire lifecycle of the Pod even after init containers terminate with Code 0.
+  - Added Deep-Intuition AARF framework (Answer, Assumptions, Rationale, Failure Loop, Alternative Case, Evolutionary Bridge) and Mermaid resource timeline chart.
+  - Embedded in-note hands-on PoC (`sidecar-order-test.yaml`) with CLI verification commands.
+- **Module 0-3 (`Reference Notes/0-3_node_mechanics_and_resource_limits.md`):**
+  - Extensively enriched Section 8 (Resource Management, ResourceQuotas, and LimitRanges).
+  - Formalized the fundamental architecture duality: **Node scheduling and bin-packing use Requests, NOT Limits**, while Linux `cgroups` (v1/v2) enforce Limits at runtime via CFS bandwidth throttling (CPU) and OOM Killer Exit Code 137 (Memory).
+  - Documented **Gotcha 1 (The Invisible Request):** Setting `limits` while omitting `requests` triggers automatic API server defaulting where `requests = limits`, causing unexpected scheduling rejections on smaller nodes.
+  - Documented **Gotcha 2 (Unbounded Limits & ResourceQuota):** If even one container omits a limit, the Pod's effective limit is treated as unbounded, causing immediate admission rejections under strict namespace `ResourceQuotas`.
+  - Added AARF breakdown and practical in-note PoC to test API server mutation behavior.
+- **Module 0-13-1 (`Reference Notes/0-13-1_pod_scheduling_predicates_and_scoring.md`):**
+  - Added Section 1.J on **Scheduler Resource Filtering (`NodeResourcesFit` Plugin) & Effective Pod Requests**, tying scheduling predicates directly to effective request math.
+
+### 🏛️ Main Notes & Atomic Concepts (Landing & Deeper Dives)
+- **New Landing Note:** `Main Notes/Kubernetes Pod Resource Management and Allocation Mechanics.md` (Purpose, Functionality, Architectural Context, Problem Solver, Operational & Failure Impacts, Dataview query).
+- **New Deeper Dive Note 1:** `Main Notes/Kubernetes Pod Resource Management - Effective Resource Calculation, Native Sidecars, and Init Peak Math.md` (Two-phase math, order-dependent peak calculation, worked example, lifetime reservation).
+- **New Deeper Dive Note 2:** `Main Notes/Kubernetes Pod Resource Management - Requests vs Limits, Node Bin-Packing, and Kernel Cgroups Traps.md` (Requests vs Limits duality, the `request = limit` mutation trap, unbounded limits in ResourceQuota, cgroups CFS throttling vs OOMKill).
+- **Index Update:** Enriched `Main Notes/0-Index.md` with link to the new Landing Note.
+
+### 🌲 Digital Garden Pattern Mapping
+- **New Architectural Pattern Note:** `Digital Garden/Pattern - Sidecar Resource Sizing and Pod Initialization Scheduling.md` (Connecting Kubernetes two-phase scheduling, Linux cgroups v2 resource ceilings, and microservice proxy/migration deployment topologies).
+
+### 🎯 Dedicated Exam Tracks & Study Alignment
+- **Module 0-CKA (`Reference Notes/0-CKA Study Alignment Guide.md`):** Updated Phase 2 (Step 2.1) with CKA exam speed hacks, Gotchas (`limit without request` mutation), and multi-container math for troubleshooting unschedulable `Pending` pods.
+
+### 🔍 Verification & Audit
+- Executed `Reference Notes/scripts/review_vault.py`:
+  - Inflow Coverage: 100% OK (356/356 files).
+  - Link Integrity: 100% OK (1,734 links validated).
+  - Frontmatter Audit: 100% OK (All notes conform to templates).
+
+
 ## [2026-11-01] - Ingestion & Synthesis: Scott Duffy AZ-104 Complete Course (12 Modules)
 
 ### 📥 Inflow Extraction & Progressive Chunking
