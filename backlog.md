@@ -2,6 +2,54 @@
 
 This backlog tracks all updates, modifications, and restructuring activities performed in this CKA study knowledge base.
 
+## [2026-11-27] - Ingestion & Knowledge Graph Completion: Microsoft Azure Enterprise Architecture (AZ-104 & Multi-Source Re-Ingestion)
+
+### 📥 Inflow Materials Re-Ingested & Consolidated
+- **Master Transcripts & Course Chunks:**
+  - John Savill AZ-104 Master Class (`inflow/AZ-104-JohnSavill/`, 28 deep-dive lectures & master transcript).
+  - John Savill Azure Deep Dives (`inflow/AZ-104-JohnSavill-DeepDives/`, 33 architectural master lectures).
+  - Scott Duffy AZ-104 Complete Course (`inflow/AZ-104-ScottDuffy/`, 12 modules).
+  - Moe Intelligence Video Series (`inflow/AZ-104-MoeIntelligence/`, 42 bilingual Arabic/English lectures).
+  - KodeKloud AZ-104 & AZ-900 Full Course Transcripts (`inflow/kodekloud-az104/` and `inflow/az900/`).
+  - Network Inflow (`inflow/Vnets in azure.md`) & Terraform Azure (`inflow/Terraform-Azure-PiyushSachdeva/`).
+
+### 🏛️ Main Notes & Atomic Concepts (Full Azure Graph Completion)
+Created 5 new Landing Notes and 11 new Deeper Dive notes, expanding the Azure knowledge graph to complete coverage across all domains:
+- **Domain A: Storage**
+  - **Landing Note:** `Main Notes/Azure Storage Architecture and Data Governance.md`
+  - **Deeper Dive 1:** `Main Notes/Azure Storage - Blob Access Tiers, Rehydration Mechanics, and Lifecycle Management.md` (Hot/Cool/Cold/Archive tiers, 1-15 hr rehydration, early deletion penalties).
+  - **Deeper Dive 2:** `Main Notes/Azure Storage - Dual Authorization Planes, SAS Revocation Traps, and Stored Access Policies.md` (Control plane vs data plane RBAC, ad-hoc SAS revocation immutability, Stored Access Policies).
+  - **Deeper Dive 3:** `Main Notes/Azure Storage - Redundancy Topologies, LRS to GZRS Replication, and Regional Failovers.md` (LRS/ZRS/GRS/GZRS, LastSyncTime lag, planned vs unplanned failover demotion).
+- **Domain B: Virtual Machines & Infrastructure Compute**
+  - **Landing Note:** `Main Notes/Azure Virtual Machines and Compute Infrastructure.md`
+  - **Deeper Dive 1:** `Main Notes/Azure Compute - Host Disk Caching Rules, Ephemeral OS Disks, and Bursting Architecture.md` (None vs ReadOnly vs ReadWrite cache rules, database log corruption traps, Ephemeral OS disks).
+  - **Deeper Dive 2:** `Main Notes/Azure Compute - Spot Eviction Policies, Availability Zones, and VMSS Fault Domains.md` (AvSets vs AvZones 99.99% SLA, VMSS flexible mode, Spot 30s IMDS eviction warning).
+- **Domain C: PaaS Compute & Containers**
+  - **Landing Note:** `Main Notes/Azure PaaS Compute, App Services, and Containers.md`
+  - **Deeper Dive 1:** `Main Notes/Azure App Services - App Service Plan Density, Deployment Slot Warm-Up, and Swap Pitfalls.md` (App Service Plan compute sharing, VIP routing swap, sticky database connection string pitfalls).
+  - **Deeper Dive 2:** `Main Notes/Azure Containers - ACI Multi-Container Groups vs Azure Container Apps and AKS Networking.md` (ACI container groups, ACA KEDA scale-to-zero, Kubenet vs Azure CNI vs Azure CNI Overlay).
+- **Domain D: Data Protection & Business Continuity**
+  - **Landing Note:** `Main Notes/Azure Data Protection, Backup, and Business Continuity.md`
+  - **Deeper Dive 1:** `Main Notes/Azure Backup - Recovery Services Vault Instant Restore, Soft Delete, and Immutability.md` (Snapshot tier vs vault tier, FLR iSCSI executable mounts, soft delete 14-day window, Immutable Vaults / MUA).
+  - **Deeper Dive 2:** `Main Notes/Azure Site Recovery - Replication Fabrics, Process Servers, and Non-Disruptive Failover Drills.md` (Continuous block delta staging, multi-tier recovery plans, non-disruptive test failovers in isolated VNets).
+- **Domain E: Monitoring, Observability & FinOps**
+  - **Landing Note:** `Main Notes/Azure Monitoring, Observability, and Log Analytics.md`
+  - **Deeper Dive 1:** `Main Notes/Azure Monitor - Log Analytics Workspace Data Collection Rules, AMA, and KQL Forensics.md` (DCR source-filtering, AMA multi-homing, essential KQL audit recipes).
+  - **Deeper Dive 2:** `Main Notes/Azure Cost Management - Multi-Threshold Budgets, Savings Plans, and Orphaned Asset Triage.md` (Budget alerting vs automated runbooks, Reservations vs Savings Plans, orphaned disk/IP leak triage).
+- **Index Update:** Enriched `Main Notes/0-Index.md` to link and index all 8 Azure Landing Notes.
+
+### 🌲 Digital Garden Pattern Mapping
+- **New Pattern 1:** `Digital Garden/Pattern - Azure Private Endpoint Split-Horizon DNS Resolution in Hybrid Hub-Spoke Topologies.md` (Centralized Hub Private DNS Zones, CNAME flattening, Azure DNS Private Resolver conditional forwarding for on-premises hybrid networks).
+- **New Pattern 2:** `Digital Garden/Pattern - Enterprise Azure Workload Identity Federation with Kubernetes ServiceAccounts.md` (Passwordless OIDC federation between AKS ServiceAccounts and Azure User-Assigned Managed Identities, eliminating static secrets and IMDS interceptors).
+- **New Pattern 3:** `Digital Garden/Pattern - Hybrid Linux System Administration via Azure Arc and Connected Machine Agent.md` (Projecting on-premises/AWS/GCP Linux hosts into Azure Resource Manager, HIMDS local token endpoint, inbound-free SSH over port 443 via `az ssh`).
+
+### 🔍 Verification & Audit
+- Executed `Reference Notes/scripts/review_vault.py`:
+  - Inflow Coverage: 100% OK (356/356 files).
+  - Link Integrity: 100% OK (1,830 links validated, 0 broken).
+  - Frontmatter Audit: 100% OK (All notes conform to templates).
+
+
 ## [2026-11-27] - Ingestion & Synthesis: Effective Pod Resource Math, Native Sidecar Ordering, and Requests vs Limits Duality
 
 ### 📥 Inflow File Processed

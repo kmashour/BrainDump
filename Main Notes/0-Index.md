@@ -35,6 +35,11 @@ This directory houses the foundational **Landing Notes** and **Deeper Dive Notes
 * [[Main Notes/Azure Resource Governance and Access Control|☁️ Azure Resource Governance and Access Control]]
 * [[Main Notes/Azure Virtual Networking and Intersite Connectivity|🌐 Azure Virtual Networking and Intersite Connectivity]]
 * [[Main Notes/Microsoft Entra ID and Cloud Workload Identity|🔐 Microsoft Entra ID and Cloud Workload Identity]]
+* [[Main Notes/Azure Storage Architecture and Data Governance|💾 Azure Storage Architecture and Data Governance]]
+* [[Main Notes/Azure Virtual Machines and Compute Infrastructure|🖥️ Azure Virtual Machines and Compute Infrastructure]]
+* [[Main Notes/Azure PaaS Compute, App Services, and Containers|🚀 Azure PaaS Compute, App Services, and Containers]]
+* [[Main Notes/Azure Data Protection, Backup, and Business Continuity|🛡️ Azure Data Protection, Backup, and Business Continuity]]
+* [[Main Notes/Azure Monitoring, Observability, and Log Analytics|📊 Azure Monitoring, Observability, and Log Analytics]]
 
 ```dataview
 TABLE role AS "Role", domains AS "Domains", reference_guides AS "Reference Notes"
